@@ -40,6 +40,7 @@
   import { getToastStore } from "$lib/stores/toast.svelte";
   import { getViewportStore } from "$lib/utils/viewport.svelte";
   import { getPlacementStore } from "$lib/stores/placement.svelte";
+  import { getCableModeStore } from "$lib/stores/cableMode.svelte";
   import { createKonamiDetector } from "$lib/utils/konami";
   import { analytics } from "$lib/utils/analytics";
   import { persistenceDebug } from "$lib/utils/debug";
@@ -88,6 +89,7 @@
   const toastStore = getToastStore();
   const viewportStore = getViewportStore();
   const placementStore = getPlacementStore();
+  const cableModeStore = getCableModeStore();
 
   // Persistence state — delegated to persistence-manager module
   let saveStatus = $derived(getSaveStatus());
@@ -387,6 +389,21 @@
     uiStore.toggleAnnotations();
   }
 
+  function handleToggleCableMode() {
+    // Cable mode is mutually exclusive with placement mode.
+    if (placementStore.isPlacing) {
+      placementStore.cancelPlacement();
+    }
+    cableModeStore.toggle();
+    if (cableModeStore.isActive) {
+      toastStore.showToast(
+        "Cable mode — click a device to start, Esc to cancel",
+        "info",
+        3000,
+      );
+    }
+  }
+
   function handleHelp() {
     dialogStore.open("help");
   }
@@ -522,6 +539,7 @@
       warnOnUnsavedChanges={uiStore.warnOnUnsavedChanges}
       promptCleanupOnSave={uiStore.promptCleanupOnSave}
       {partyMode}
+      cableModeActive={cableModeStore.isActive}
       {saveStatus}
       onsave={maybeSave}
       onsaveas={maybeSaveAs}
@@ -541,6 +559,7 @@
       ontogglewarnunsaved={() => uiStore.toggleWarnOnUnsavedChanges()}
       ontogglepromptcleanup={() => uiStore.togglePromptCleanupOnSave()}
       onopencleanup={handleOpenCleanupDialog}
+      ontogglecablemode={handleToggleCableMode}
       onhelp={handleHelp}
     />
 
@@ -637,6 +656,7 @@
       onhelp={handleHelp}
       ontoggledisplaymode={handleToggleDisplayMode}
       ontoggleannotations={handleToggleAnnotations}
+      ontogglecablemode={handleToggleCableMode}
     />
 
     <PersistenceEffects />

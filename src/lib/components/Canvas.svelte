@@ -30,7 +30,10 @@
   import BayedRackView from "./BayedRackView.svelte";
   import WelcomeScreen from "./WelcomeScreen.svelte";
   import CanvasContextMenu from "./CanvasContextMenu.svelte";
+  import CableOverlay from "./CableOverlay.svelte";
   import type { SlotPosition } from "$lib/types";
+  import { getCableModeStore } from "$lib/stores/cableMode.svelte";
+  import { dialogStore } from "$lib/stores/dialogs.svelte";
   // Note: PlacementIndicator removed - placement UI now integrated into Rack.svelte
 
   // Multi-rack mode: use active rack ID from store
@@ -118,6 +121,7 @@
   const uiStore = getUIStore();
   const viewportStore = getViewportStore();
   const placementStore = getPlacementStore();
+  const cableModeStore = getCableModeStore();
   const mobileDebug = appDebug.mobile;
 
   const SWIPE_SWITCH_ANIMATION_MS = 200;
@@ -388,8 +392,53 @@
   function handleCanvasClick(event: MouseEvent) {
     // Only clear selection if clicking directly on the canvas (not on a rack)
     if (event.target === event.currentTarget) {
+      if (cableModeStore.isActive && cableModeStore.pendingSourceDeviceId) {
+        // Clicking empty space in cable mode clears the pending source but
+        // leaves cable mode on.
+        cableModeStore.clearSource();
+        return;
+      }
       selectionStore.clearSelection();
     }
+  }
+
+  /**
+   * When cable mode is active, intercept clicks on devices:
+   * - First click selects the A-side (source) device.
+   * - Second click on a different device opens the cable dialog.
+   * - Second click on the same device is a no-op with an error toast.
+   */
+  function handleCanvasCaptureClick(event: MouseEvent) {
+    if (!cableModeStore.isActive) return;
+
+    const target = event.target as Element | null;
+    const deviceEl =
+      target?.closest<HTMLElement>("[data-placed-device-id]") ?? null;
+    if (!deviceEl) return;
+
+    const deviceId = deviceEl.getAttribute("data-placed-device-id");
+    if (!deviceId) return;
+
+    // Cable mode owns these clicks so we don't also trigger selection.
+    event.stopPropagation();
+    event.preventDefault();
+
+    const source = cableModeStore.pendingSourceDeviceId;
+    if (!source) {
+      cableModeStore.setSource(deviceId);
+      return;
+    }
+
+    if (source === deviceId) {
+      cableModeStore.setError("Source and destination must differ");
+      return;
+    }
+
+    // Two distinct devices clicked — open the dialog.
+    dialogStore.cableSourceDeviceId = source;
+    dialogStore.cableTargetDeviceId = deviceId;
+    dialogStore.cableEditingId = null;
+    dialogStore.open("cable");
   }
 
   function handleRackSelect(event: CustomEvent<{ rackId: string }>) {
@@ -699,11 +748,13 @@
   <div
     class="canvas"
     class:party-mode={partyMode}
+    class:cable-mode={cableModeStore.isActive}
     role="application"
     aria-label={rackDescription}
     aria-describedby={deviceListDescription ? "canvas-device-list" : undefined}
     tabindex="0"
     bind:this={canvasContainer}
+    onclickcapture={handleCanvasCaptureClick}
     onclick={handleCanvasClick}
     onkeydown={handleCanvasKeydown}
   >
@@ -712,6 +763,24 @@
     <!-- Hidden description for screen readers -->
     {#if deviceListDescription}
       <p id="canvas-device-list" class="sr-only">{deviceListDescription}</p>
+    {/if}
+
+    <!-- Cable mode banner -->
+    {#if cableModeStore.isActive}
+      <div class="cable-mode-banner" role="status" aria-live="polite">
+        <span class="cable-mode-banner-text">
+          {#if cableModeStore.pendingSourceDeviceId}
+            Cable mode — click the destination device. Esc to cancel.
+          {:else}
+            Cable mode — click a device to start. Esc to cancel.
+          {/if}
+        </span>
+        {#if cableModeStore.lastError}
+          <span class="cable-mode-banner-error">
+            {cableModeStore.lastError}
+          </span>
+        {/if}
+      </div>
     {/if}
     {#if hasRacks}
       <div class="panzoom-container" bind:this={panzoomContainer}>
@@ -848,6 +917,18 @@
     {:else}
       <WelcomeScreen onclick={handleNewRack} />
     {/if}
+
+    {#if hasRacks}
+      <CableOverlay
+        canvasElement={canvasContainer}
+        oncableclick={(cableId) => {
+          dialogStore.cableEditingId = cableId;
+          dialogStore.cableSourceDeviceId = null;
+          dialogStore.cableTargetDeviceId = null;
+          dialogStore.open("cable");
+        }}
+      />
+    {/if}
   </div>
 </CanvasContextMenu>
 
@@ -858,6 +939,36 @@
     background-color: var(--canvas-bg);
     min-height: 0;
     position: relative;
+  }
+
+  .canvas.cable-mode {
+    cursor: crosshair;
+  }
+
+  .cable-mode-banner {
+    position: absolute;
+    top: var(--space-3);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-4);
+    background: var(--colour-toolbar-bg, rgba(40, 42, 54, 0.92));
+    color: var(--colour-text);
+    border: 1px solid var(--dracula-cyan);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    z-index: 10;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+
+  .cable-mode-banner-error {
+    color: var(--colour-error, #ff5555);
+    font-size: var(--font-size-xs);
   }
 
   .panzoom-container {

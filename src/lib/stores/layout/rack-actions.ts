@@ -22,6 +22,7 @@ import {
 } from "../commands";
 import type { LayoutStateAccess } from "./types";
 import { getRackGroupCommandAdapter } from "./rack-groups";
+import { addCableRaw, removeCablesRaw } from "./mutators";
 
 // =============================================================================
 // Raw Mutators (for undo/redo system — bypass history)
@@ -104,7 +105,11 @@ export function restoreRackRaw(
 
   // Insert the rack at its original position (or append if no index given)
   const racks = [...layout.racks];
-  if (originalIndex !== undefined && originalIndex >= 0 && originalIndex <= racks.length) {
+  if (
+    originalIndex !== undefined &&
+    originalIndex >= 0 &&
+    originalIndex <= racks.length
+  ) {
     racks.splice(originalIndex, 0, rack);
   } else {
     racks.push(rack);
@@ -154,6 +159,31 @@ export function getRackLifecycleCommandAdapter(
     restoreRackRaw: (rack: Rack, groups: RackGroup[], originalIndex?: number) =>
       restoreRackRaw(ctx, rack, groups, originalIndex),
     setActiveRackId: (id: string | null) => ctx.setActiveRackId(id),
+    getCablesForDevices: (deviceIds: string[]) => {
+      if (deviceIds.length === 0) return [];
+      const lookup = new Set(deviceIds);
+      const layout = ctx.getLayout();
+      return (layout.cables ?? []).filter(
+        (c) => lookup.has(c.a_device_id) || lookup.has(c.b_device_id),
+      );
+    },
+    removeCablesForDevices: (deviceIds: string[]) => {
+      if (deviceIds.length === 0) return;
+      const deviceSet = new Set(deviceIds);
+      const layout = ctx.getLayout();
+      const ids = (layout.cables ?? [])
+        .filter(
+          (c) => deviceSet.has(c.a_device_id) || deviceSet.has(c.b_device_id),
+        )
+        .map((c) => c.id);
+      if (ids.length === 0) return;
+      removeCablesRaw(ctx, new Set(ids));
+    },
+    restoreCables: (cables) => {
+      for (const cable of cables) {
+        addCableRaw(ctx, cable);
+      }
+    },
   };
 }
 
@@ -179,10 +209,7 @@ export function getRackById(
  * @param ctx - Layout state access
  * @param id - Rack ID to make active (null to clear)
  */
-export function setActiveRack(
-  ctx: LayoutStateAccess,
-  id: string | null,
-): void {
+export function setActiveRack(ctx: LayoutStateAccess, id: string | null): void {
   if (id === null) {
     ctx.setActiveRackId(null);
     return;
@@ -201,10 +228,7 @@ export function setActiveRack(
  * @param rackId - Rack ID to find
  * @returns Index in layout.racks or -1 if not found
  */
-export function getRackIndex(
-  ctx: LayoutStateAccess,
-  rackId: string,
-): number {
+export function getRackIndex(ctx: LayoutStateAccess, rackId: string): number {
   return ctx.findRackIndex(rackId);
 }
 
@@ -375,10 +399,15 @@ export function addBayedRackGroup(
   const groupAdapter = getRackGroupCommandAdapter(ctx);
 
   const commands: Command[] = [
-    ...newRacks.map((rack, i) => createAddRackCommand(rack, rackAdapter, i === 0)),
+    ...newRacks.map((rack, i) =>
+      createAddRackCommand(rack, rackAdapter, i === 0),
+    ),
     createCreateRackGroupCommand(group, groupAdapter),
   ];
-  const batch = createBatchCommand(`Create bayed group "${groupName}"`, commands);
+  const batch = createBatchCommand(
+    `Create bayed group "${groupName}"`,
+    commands,
+  );
   history.execute(batch);
   ctx.markDirty();
 

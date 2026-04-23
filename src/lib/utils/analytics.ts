@@ -25,6 +25,7 @@ export type ToolbarButton =
   | "help"
   | "fit-all"
   | "theme"
+  | "cable-mode"
   | "hamburger";
 
 // Panel identifiers for tracking

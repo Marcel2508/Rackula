@@ -21,7 +21,8 @@ export type DialogId =
   | "cleanupDialog"
   | "cleanupPrompt"
   | "yamlEditor"
-  | "load";
+  | "load"
+  | "cable";
 
 export type SheetId =
   | "deviceDetails"
@@ -46,6 +47,11 @@ let exportSelectedRackIds = $state<string[] | undefined>(undefined);
 /** Pending operation that triggered cleanup prompt (save or export) */
 let pendingCleanupOperation = $state<"save" | "saveAs" | "export" | null>(null);
 
+// Cable dialog state (source/target for new, or editing id for existing)
+let cableSourceDeviceId = $state<string | null>(null);
+let cableTargetDeviceId = $state<string | null>(null);
+let cableEditingId = $state<string | null>(null);
+
 // Mobile sheet state
 let openSheet = $state<SheetId | null>(null);
 let selectedDeviceIndex = $state<number | null>(null);
@@ -67,6 +73,9 @@ function close() {
   exportQrCodeDataUrl = undefined;
   exportSelectedRackIds = undefined;
   pendingCleanupOperation = null;
+  cableSourceDeviceId = null;
+  cableTargetDeviceId = null;
+  cableEditingId = null;
 }
 
 /**
@@ -136,6 +145,24 @@ export const dialogStore = {
   },
   set pendingCleanupOperation(value: "save" | "saveAs" | "export" | null) {
     pendingCleanupOperation = value;
+  },
+  get cableSourceDeviceId() {
+    return cableSourceDeviceId;
+  },
+  set cableSourceDeviceId(value: string | null) {
+    cableSourceDeviceId = value;
+  },
+  get cableTargetDeviceId() {
+    return cableTargetDeviceId;
+  },
+  set cableTargetDeviceId(value: string | null) {
+    cableTargetDeviceId = value;
+  },
+  get cableEditingId() {
+    return cableEditingId;
+  },
+  set cableEditingId(value: string | null) {
+    cableEditingId = value;
   },
 
   // Dialog actions

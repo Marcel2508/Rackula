@@ -13,6 +13,7 @@
   import { getUIStore } from "$lib/stores/ui.svelte";
   import { getToastStore } from "$lib/stores/toast.svelte";
   import { getPlacementStore } from "$lib/stores/placement.svelte";
+  import { getCableModeStore } from "$lib/stores/cableMode.svelte";
   import { findNextValidPosition } from "$lib/utils/device-movement";
   import { toHumanUnits } from "$lib/utils/position";
   import { analytics } from "$lib/utils/analytics";
@@ -30,6 +31,7 @@
     onhelp?: () => void;
     ontoggledisplaymode?: () => void;
     ontoggleannotations?: () => void;
+    ontogglecablemode?: () => void;
   }
 
   let {
@@ -43,6 +45,7 @@
     onhelp,
     ontoggledisplaymode,
     ontoggleannotations,
+    ontogglecablemode,
   }: Props = $props();
 
   const layoutStore = getLayoutStore();
@@ -50,6 +53,7 @@
   const uiStore = getUIStore();
   const toastStore = getToastStore();
   const placementStore = getPlacementStore();
+  const cableModeStore = getCableModeStore();
 
   /**
    * Perform undo with toast notification
@@ -78,15 +82,20 @@
   // Define all shortcuts
   function getShortcuts(): ShortcutHandler[] {
     return [
-      // Escape - cancel placement mode, or clear selection and close drawers
+      // Escape - cancel placement mode, or cable mode, or clear selection and close drawers
       {
         key: "Escape",
         action: () => {
-          // Priority: cancel placement mode first
+          // Priority 1: cancel placement mode first
           if (placementStore.isPlacing) {
             placementStore.cancelPlacement();
             // Reset view to show full rack after placement is cancelled
             onfitall?.();
+            return;
+          }
+          // Priority 2: exit cable mode if active
+          if (cableModeStore.isActive) {
+            cableModeStore.deactivate();
             return;
           }
           // Otherwise clear selection, active rack, and close drawers
@@ -141,6 +150,12 @@
       {
         key: "f",
         action: () => onfitall?.(),
+      },
+
+      // C - toggle cable mode
+      {
+        key: "c",
+        action: () => ontogglecablemode?.(),
       },
 
       // D - toggle sidebar (device palette)

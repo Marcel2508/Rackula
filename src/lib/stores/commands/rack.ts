@@ -3,7 +3,7 @@
  */
 
 import type { Command } from "./types";
-import type { Rack, RackGroup, PlacedDevice } from "$lib/types";
+import type { Rack, RackGroup, PlacedDevice, Cable } from "$lib/types";
 
 /**
  * Rack settings that can be updated
@@ -26,9 +26,17 @@ export interface RackCommandStore {
  */
 export interface RackLifecycleCommandStore {
   addRackRaw(rack: Rack): void;
-  deleteRackRaw(id: string): { rack: Rack; index: number; groups: RackGroup[] } | undefined;
+  deleteRackRaw(
+    id: string,
+  ): { rack: Rack; index: number; groups: RackGroup[] } | undefined;
   restoreRackRaw(rack: Rack, groups: RackGroup[], originalIndex?: number): void;
   setActiveRackId(id: string | null): void;
+  /** Return cables attached to any of the given device ids */
+  getCablesForDevices?(deviceIds: string[]): Cable[];
+  /** Remove cables attached to any of the given device ids */
+  removeCablesForDevices?(deviceIds: string[]): void;
+  /** Restore a batch of previously snapshotted cables */
+  restoreCables?(cables: Cable[]): void;
 }
 
 /**
@@ -75,12 +83,24 @@ export function createDeleteRackCommand(
   ) as RackGroup[];
   // Capture original index on first execute so undo restores to the correct position
   let originalIndex: number | undefined;
+  // Snapshot of cables attached to any device in this rack, for cascade-undo.
+  let cableSnapshot: Cable[] = [];
 
   return {
     type: "DELETE_RACK",
     description: `Delete rack "${rack.name}"`,
     timestamp: Date.now(),
     execute() {
+      const deviceIds = rackSnapshot.devices.map((d) => d.id);
+      // JSON clone (not structuredClone) — cables may be Svelte reactive proxies.
+      cableSnapshot = store.getCablesForDevices
+        ? store
+            .getCablesForDevices(deviceIds)
+            .map((c) => JSON.parse(JSON.stringify(c)) as Cable)
+        : [];
+
+      store.removeCablesForDevices?.(deviceIds);
+
       const result = store.deleteRackRaw(rackSnapshot.id);
       if (result && originalIndex === undefined) {
         originalIndex = result.index;
@@ -88,6 +108,9 @@ export function createDeleteRackCommand(
     },
     undo() {
       store.restoreRackRaw(rackSnapshot, groupSnapshots, originalIndex);
+      if (cableSnapshot.length > 0) {
+        store.restoreCables?.(cableSnapshot);
+      }
     },
   };
 }

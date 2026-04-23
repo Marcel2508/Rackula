@@ -3,7 +3,7 @@
  */
 
 import type { Command } from "./types";
-import type { PlacedDevice, DeviceFace, SlotPosition } from "$lib/types";
+import type { PlacedDevice, DeviceFace, SlotPosition, Cable } from "$lib/types";
 import { getImageStore } from "../images.svelte";
 
 /**
@@ -25,6 +25,12 @@ export interface DeviceCommandStore {
   updateDeviceNotesRaw(index: number, notes: string | undefined): void;
   updateDeviceIpRaw(index: number, ip: string | undefined): void;
   getDeviceAtIndex(index: number): PlacedDevice | undefined;
+  /** Return cables currently attached to the given device id */
+  getCablesForDevice?(deviceId: string): Cable[];
+  /** Remove all cables attached to the given device id */
+  removeCablesForDevice?(deviceId: string): void;
+  /** Restore cables that were previously snapshotted */
+  restoreCables?(cables: Cable[]): void;
 }
 
 /**
@@ -92,15 +98,33 @@ export function createRemoveDeviceCommand(
   const imageStore = getImageStore();
   const imageKey = `placement-${device.id}`;
   const imageSnapshot = imageStore.getAllImages().get(imageKey);
-  const snapshotCopy = imageSnapshot ? structuredClone(imageSnapshot) : undefined;
+  const snapshotCopy = imageSnapshot
+    ? structuredClone(imageSnapshot)
+    : undefined;
+
+  // Snapshot cables attached to this device so the cascade-delete is undoable.
+  let cableSnapshot: Cable[] = [];
 
   return {
     type: "REMOVE_DEVICE",
     description: `Remove ${deviceName}`,
     timestamp: Date.now(),
     execute() {
+      // Capture cables BEFORE removing so snapshot reflects current state.
+      // JSON clone (rather than structuredClone) because cables can be read
+      // from Svelte reactive proxies which structuredClone rejects.
+      cableSnapshot = store.getCablesForDevice
+        ? store
+            .getCablesForDevice(device.id)
+            .map((c) => JSON.parse(JSON.stringify(c)) as Cable)
+        : [];
+
       // Clean up placement images (moved from raw mutator)
       getImageStore().removeAllDeviceImages(imageKey);
+
+      // Cascade-remove attached cables
+      store.removeCablesForDevice?.(device.id);
+
       store.removeDeviceAtIndexRaw(index);
     },
     undo() {
@@ -112,8 +136,15 @@ export function createRemoveDeviceCommand(
       if (snapshotCopy) {
         const imgStore = getImageStore();
         const actualKey = `placement-${actualId}`;
-        if (snapshotCopy.front) imgStore.setDeviceImage(actualKey, 'front', snapshotCopy.front);
-        if (snapshotCopy.rear) imgStore.setDeviceImage(actualKey, 'rear', snapshotCopy.rear);
+        if (snapshotCopy.front)
+          imgStore.setDeviceImage(actualKey, "front", snapshotCopy.front);
+        if (snapshotCopy.rear)
+          imgStore.setDeviceImage(actualKey, "rear", snapshotCopy.rear);
+      }
+      // Restore cables if the device id was preserved. If the dedup guard
+      // remapped the id we skip restoration (cables would reference a stale id).
+      if (cableSnapshot.length > 0 && actualId === deviceCopy.id) {
+        store.restoreCables?.(cableSnapshot);
       }
     },
   };

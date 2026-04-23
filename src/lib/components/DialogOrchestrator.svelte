@@ -25,6 +25,7 @@
   import MobileViewSheet from "$lib/components/mobile/MobileViewSheet.svelte";
   import DevicePalette from "$lib/components/DevicePalette.svelte";
   import LoadDialog from "$lib/components/LoadDialog.svelte";
+  import CableDialog from "$lib/components/CableDialog.svelte";
 
   import { getLayoutStore } from "$lib/stores/layout.svelte";
   import { getSelectionStore } from "$lib/stores/selection.svelte";
@@ -35,6 +36,8 @@
   import { getViewportStore } from "$lib/utils/viewport.svelte";
   import { getPlacementStore } from "$lib/stores/placement.svelte";
   import { dialogStore } from "$lib/stores/dialogs.svelte";
+  import { getCableStore } from "$lib/stores/cables.svelte";
+  import { getCableModeStore } from "$lib/stores/cableMode.svelte";
 
   import {
     maybeSave,
@@ -68,6 +71,8 @@
   const imageStore = getImageStore();
   const viewportStore = getViewportStore();
   const placementStore = getPlacementStore();
+  const cableStore = getCableStore();
+  const cableModeStore = getCableModeStore();
 
   // Dialog state — derived from dialogStore
   let newRackFormOpen = $derived(dialogStore.isOpen("newRack"));
@@ -82,6 +87,33 @@
   let cleanupDialogOpen = $derived(dialogStore.isOpen("cleanupDialog"));
   let cleanupPromptOpen = $derived(dialogStore.isOpen("cleanupPrompt"));
   let cleanupPromptOperation = $derived(dialogStore.pendingCleanupOperation);
+  let cableDialogOpen = $derived(dialogStore.isOpen("cable"));
+
+  // Cable dialog context — either creating new (source + target) or editing an existing cable.
+  const cableEditing = $derived.by(() => {
+    const id = dialogStore.cableEditingId;
+    if (!id) return null;
+    return cableStore.getCableById(id) ?? null;
+  });
+
+  const cableDialogDeviceA = $derived.by(() => {
+    const aId = cableEditing?.a_device_id ?? dialogStore.cableSourceDeviceId;
+    if (!aId) return null;
+    for (const r of layoutStore.racks) {
+      const d = r.devices.find((dev) => dev.id === aId);
+      if (d) return d;
+    }
+    return null;
+  });
+  const cableDialogDeviceB = $derived.by(() => {
+    const bId = cableEditing?.b_device_id ?? dialogStore.cableTargetDeviceId;
+    if (!bId) return null;
+    for (const r of layoutStore.racks) {
+      const d = r.devices.find((dev) => dev.id === bId);
+      if (d) return d;
+    }
+    return null;
+  });
   let cleanupReviewPendingOperation = $state<
     "save" | "saveAs" | "export" | null
   >(null);
@@ -303,6 +335,66 @@
   function handleHelpClose() {
     dialogStore.close();
     handleFitAll();
+  }
+
+  // --- Cable dialog handlers ---
+
+  function handleCableCancel() {
+    // Leaving cable mode's source cleared so the user starts fresh next time.
+    cableModeStore.clearSource();
+    dialogStore.close();
+  }
+
+  function handleCableSave(data: {
+    a_device_id: string;
+    a_interface: string;
+    b_device_id: string;
+    b_interface: string;
+    type: import("$lib/types").CableType;
+    color?: string;
+    length?: number;
+    label?: string;
+  }) {
+    const editingId = dialogStore.cableEditingId;
+    if (editingId) {
+      const result = cableStore.updateCable(editingId, {
+        a_interface: data.a_interface,
+        b_interface: data.b_interface,
+        type: data.type,
+        color: data.color,
+        length: data.length,
+        length_unit: data.length !== undefined ? "m" : undefined,
+        label: data.label,
+      });
+      if (!result.success) {
+        toastStore.showToast(result.errors.join(", "), "error");
+        return;
+      }
+      toastStore.showToast("Cable updated", "success");
+    } else {
+      const result = cableStore.addCable({
+        ...data,
+        length_unit: data.length !== undefined ? "m" : undefined,
+      });
+      if (result.errors) {
+        toastStore.showToast(result.errors.join(", "), "error");
+        return;
+      }
+      toastStore.showToast("Cable added", "success");
+    }
+    cableModeStore.clearSource();
+    dialogStore.close();
+  }
+
+  function handleCableDelete() {
+    const editingId = dialogStore.cableEditingId;
+    if (!editingId) {
+      dialogStore.close();
+      return;
+    }
+    cableStore.removeCable(editingId);
+    toastStore.showToast("Cable removed", "success");
+    dialogStore.close();
   }
 
   // --- Add device handlers ---
@@ -674,6 +766,17 @@
 </Dialog>
 
 <HelpPanel open={helpPanelOpen} onclose={handleHelpClose} />
+
+<CableDialog
+  open={cableDialogOpen}
+  deviceA={cableDialogDeviceA}
+  deviceB={cableDialogDeviceB}
+  deviceTypes={layoutStore.device_types}
+  existingCable={cableEditing}
+  onsave={handleCableSave}
+  ondelete={handleCableDelete}
+  oncancel={handleCableCancel}
+/>
 
 <CleanupDialog open={cleanupDialogOpen} onclose={handleCleanupDialogClose} />
 

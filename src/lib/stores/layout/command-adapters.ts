@@ -19,10 +19,7 @@ import type {
 } from "$lib/types";
 import { UNITS_PER_U } from "$lib/types/constants";
 import { toInternalUnits, toHumanUnits } from "$lib/utils/position";
-import {
-  canPlaceDevice,
-  isSlotOccupied,
-} from "$lib/utils/collision";
+import { canPlaceDevice, isSlotOccupied } from "$lib/utils/collision";
 import {
   createDeviceType as createDeviceTypeHelper,
   findDeviceType as findDeviceTypeInArray,
@@ -78,6 +75,8 @@ import {
   replaceRackRaw,
   clearRackDevicesRaw,
   restoreRackDevicesRaw,
+  addCableRaw,
+  removeCablesRaw,
 } from "./mutators";
 
 // =============================================================================
@@ -90,14 +89,21 @@ import {
  * Resolve the rack ID for adapter operations.
  * Uses active rack, validates it exists, and warns on fallback.
  */
-function resolveAdapterRackId(ctx: LayoutStateAccess, caller: string): string | undefined {
+function resolveAdapterRackId(
+  ctx: LayoutStateAccess,
+  caller: string,
+): string | undefined {
   const activeId = ctx.getActiveRackId();
   if (activeId) {
     // Validate the active rack still exists
     if (ctx.findRack(activeId)) {
       return activeId;
     }
-    layoutDebug.device("%s: activeRackId '%s' is stale (rack no longer exists), falling back", caller, activeId);
+    layoutDebug.device(
+      "%s: activeRackId '%s' is stale (rack no longer exists), falling back",
+      caller,
+      activeId,
+    );
   }
   // Fall back to first rack
   const target = getTargetRack(ctx);
@@ -149,10 +155,8 @@ export function getCommandStoreAdapter(
     // DeviceCommandStore
     moveDeviceRaw: (index, newPosition) =>
       moveDeviceRaw(ctx, index, newPosition),
-    updateDeviceFaceRaw: (index, face) =>
-      updateDeviceFaceRaw(ctx, index, face),
-    updateDeviceNameRaw: (index, name) =>
-      updateDeviceNameRaw(ctx, index, name),
+    updateDeviceFaceRaw: (index, face) => updateDeviceFaceRaw(ctx, index, face),
+    updateDeviceNameRaw: (index, name) => updateDeviceNameRaw(ctx, index, name),
     updateDevicePlacementImageRaw: (index, face, filename) => {
       const rackId = resolveAdapterRackId(ctx, "updateDevicePlacementImageRaw");
       if (!rackId) {
@@ -194,6 +198,27 @@ export function getCommandStoreAdapter(
       updateDeviceIpRaw(ctx, rackId, index, ip);
     },
     getDeviceAtIndex: (index) => getDeviceAtIndex(ctx, index),
+
+    // Cable-aware helpers (for cascade-delete on device removal)
+    getCablesForDevice: (deviceId: string) => {
+      const layout = ctx.getLayout();
+      return (layout.cables ?? []).filter(
+        (c) => c.a_device_id === deviceId || c.b_device_id === deviceId,
+      );
+    },
+    removeCablesForDevice: (deviceId: string) => {
+      const layout = ctx.getLayout();
+      const ids = (layout.cables ?? [])
+        .filter((c) => c.a_device_id === deviceId || c.b_device_id === deviceId)
+        .map((c) => c.id);
+      if (ids.length === 0) return;
+      removeCablesRaw(ctx, new Set(ids));
+    },
+    restoreCables: (cables) => {
+      for (const cable of cables) {
+        addCableRaw(ctx, cable);
+      }
+    },
 
     // RackCommandStore
     updateRackRaw: (updates) => updateRackRaw(ctx, updates),
@@ -479,7 +504,10 @@ export function placeDeviceRecorded(
 
   if (autoImport) {
     const importCommand = createAddDeviceTypeCommand(autoImport, adapter);
-    const batch = createBatchCommand(`Place ${deviceName}`, [importCommand, placeCommand]);
+    const batch = createBatchCommand(`Place ${deviceName}`, [
+      importCommand,
+      placeCommand,
+    ]);
     history.execute(batch);
   } else {
     history.execute(placeCommand);
@@ -617,7 +645,10 @@ export function moveDeviceRecorded(
       adapter,
       deviceName,
     );
-    const batchCommand = createBatchCommand(`Move ${deviceName}`, [moveCommand, slotCommand]);
+    const batchCommand = createBatchCommand(`Move ${deviceName}`, [
+      moveCommand,
+      slotCommand,
+    ]);
     history.execute(batchCommand);
   } else {
     history.execute(moveCommand);

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Visual cabling between placed devices.** New toolbar button and `C`
+  keyboard shortcut enter "cable mode": click two devices and fill in a small
+  dialog (port names, cable type, optional color/length/label) to create a
+  cable. Cables render as curved SVG Bézier paths overlaid on the canvas,
+  follow devices as they are dragged, and persist in `.Rackula.zip` archives
+  via the existing `Layout.cables` field. Clicking an existing cable opens the
+  edit dialog. Deleting a device or rack cascades its attached cables, and
+  `Ctrl+Z` restores both the device and its cables. Layouts without a
+  `cables` field continue to load as an empty cable set.
+- Documented the `Cable` schema in `docs/reference/SCHEMA.md`.
+
 ## [0.9.1] - 2026-03-10
 
 ### Added

@@ -110,7 +110,7 @@ device_types:
     airflow: front-to-rear
     front_image: true
     rear_image: true
-    colour: '#8BE9FD'
+    colour: "#8BE9FD"
     category: server
     tags:
       - production
@@ -231,13 +231,14 @@ Complete layout structure saved in `.Rackula.zip` archives.
 
 ### Field Reference
 
-| Field          | Type             | Required | Description                               |
-| -------------- | ---------------- | -------- | ----------------------------------------- |
-| `version`      | `string`         | Yes      | Schema version (e.g., `"1.0.0"`)          |
-| `name`         | `string`         | Yes      | Layout name (1-100 chars)                 |
-| `rack`         | `Rack`           | Yes      | Single rack (Rackula is single-rack mode) |
-| `device_types` | `DeviceType[]`   | Yes      | Device type library                       |
-| `settings`     | `LayoutSettings` | Yes      | Layout settings                           |
+| Field          | Type             | Required | Description                                                       |
+| -------------- | ---------------- | -------- | ----------------------------------------------------------------- |
+| `version`      | `string`         | Yes      | Schema version (e.g., `"1.0.0"`)                                  |
+| `name`         | `string`         | Yes      | Layout name (1-100 chars)                                         |
+| `rack`         | `Rack`           | Yes      | Single rack (Rackula is single-rack mode)                         |
+| `device_types` | `DeviceType[]`   | Yes      | Device type library                                               |
+| `settings`     | `LayoutSettings` | Yes      | Layout settings                                                   |
+| `cables`       | `Cable[]`        | No       | Visual cable connections between placed devices (added in 0.10.0) |
 
 ### LayoutSettings
 
@@ -249,7 +250,7 @@ Complete layout structure saved in `.Rackula.zip` archives.
 ### Complete YAML Example
 
 ```yaml
-version: '1.0.0'
+version: "1.0.0"
 name: My Homelab Rack
 
 rack:
@@ -287,7 +288,7 @@ device_types:
     u_height: 1
     is_full_depth: true
     airflow: front-to-rear
-    colour: '#8BE9FD'
+    colour: "#8BE9FD"
     category: server
     front_image: true
     rear_image: true
@@ -298,7 +299,7 @@ device_types:
     u_height: 1
     is_full_depth: true
     airflow: side-to-rear
-    colour: '#BD93F9'
+    colour: "#BD93F9"
     category: network
 
   - slug: 2u-ups
@@ -306,7 +307,7 @@ device_types:
     model: Smart-UPS 3000
     u_height: 2
     is_full_depth: true
-    colour: '#FF5555'
+    colour: "#FF5555"
     category: power
     va_rating: 3000
     power_ports:
@@ -317,6 +318,76 @@ device_types:
 settings:
   display_mode: label
   show_labels_on_images: false
+```
+
+---
+
+## Cable
+
+Visual connection between two placed devices. Cables are rendered as curved
+SVG paths overlaid on the canvas and persisted alongside the layout in
+`.Rackula.zip` archives.
+
+Introduced in 0.10.0. The `cables` field is **optional** on `Layout` — older
+archives without it load as an empty cable set.
+
+### Field Reference
+
+| Field         | Type          | Required | Description                                                              |
+| ------------- | ------------- | -------- | ------------------------------------------------------------------------ |
+| `id`          | `string`      | Yes      | Unique identifier (generated at creation time)                           |
+| `a_device_id` | `string`      | Yes      | A-side `PlacedDevice.id`                                                 |
+| `a_interface` | `string`      | Yes      | Free-text port label on the A-side device (e.g. `eth0`, `1`, `A1`)       |
+| `b_device_id` | `string`      | Yes      | B-side `PlacedDevice.id`                                                 |
+| `b_interface` | `string`      | Yes      | Free-text port label on the B-side device                                |
+| `type`        | `CableType`   | No       | Cable type (enum — see below)                                            |
+| `color`       | `string`      | No       | 6-digit hex color override (e.g. `#FF5500`). Defaults derive from `type` |
+| `label`       | `string`      | No       | Optional user label (max 100 chars)                                      |
+| `length`      | `number`      | No       | Positive cable length                                                    |
+| `length_unit` | `LengthUnit`  | No       | `"m"` \| `"cm"` \| `"ft"` \| `"in"`. Required if `length` is set         |
+| `status`      | `CableStatus` | No       | `"connected"` \| `"planned"` \| `"decommissioning"`                      |
+
+### CableType enum
+
+Copper Ethernet: `cat5e`, `cat6`, `cat6a`, `cat7`, `cat8`
+Direct Attach Copper: `dac-passive`, `dac-active`
+Fiber (Multi-mode): `mmf-om3`, `mmf-om4`
+Fiber (Single-mode): `smf-os2`
+Active Optical Cable: `aoc`
+Power & Serial: `power`, `serial`
+
+### Validation rules
+
+A cable is accepted only if:
+
+- Both `a_device_id` and `b_device_id` resolve to placed devices in the current
+  layout.
+- The two endpoints are not identical (`a_device_id` + `a_interface` ≠
+  `b_device_id` + `b_interface`).
+- No existing cable connects the same interface pair (in either direction) —
+  at most one cable per `{device, interface}` pair.
+- When a device type declares `interfaces[]`, the referenced interface name
+  must exist on that type. Device types without declared interfaces accept
+  arbitrary free-text port names.
+
+Deleting a device (or its rack) **cascades** to remove its attached cables.
+Cable removal is undoable: `Ctrl+Z` restores the device **and** its cables.
+
+### YAML Example
+
+```yaml
+cables:
+  - id: cbl_01HGEXAMPLE000000000001
+    a_device_id: 550e8400-e29b-41d4-a716-446655440000
+    a_interface: eth0
+    b_device_id: 6ba7b810-9dad-11d1-80b4-00c04fd430c8
+    b_interface: "24"
+    type: cat6a
+    color: "#4A90E2"
+    label: mgmt uplink
+    length: 1.5
+    length_unit: m
+    status: connected
 ```
 
 ---

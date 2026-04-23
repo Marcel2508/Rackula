@@ -543,6 +543,8 @@
   bind:this={groupElement}
   data-device-id={device.slug}
   data-device-position={position}
+  data-placed-device-id={placedDeviceId}
+  data-placed-device-rack-id={rackId}
   transform="translate({RAIL_WIDTH + slotXOffset}, {yPosition})"
   class="rack-device"
   class:selected

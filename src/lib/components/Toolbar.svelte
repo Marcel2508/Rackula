@@ -21,6 +21,7 @@
     IconImageLabel,
     IconDownloadBold,
     IconShareBold,
+    IconCable,
   } from "./icons";
   import { getViewportStore } from "$lib/utils/viewport.svelte";
   import { ICON_SIZE } from "$lib/constants/sizing";
@@ -39,6 +40,8 @@
     warnOnUnsavedChanges?: boolean;
     promptCleanupOnSave?: boolean;
     partyMode?: boolean;
+    /** Cable mode is currently active */
+    cableModeActive?: boolean;
     saveStatus?: SaveStatusType;
     onsave?: () => void;
     onsaveas?: () => void;
@@ -58,6 +61,7 @@
     ontogglewarnunsaved?: () => void;
     ontogglepromptcleanup?: () => void;
     onopencleanup?: () => void;
+    ontogglecablemode?: () => void;
     onhelp?: () => void;
   }
 
@@ -71,6 +75,7 @@
     warnOnUnsavedChanges = true,
     promptCleanupOnSave = true,
     partyMode = false,
+    cableModeActive = false,
     saveStatus,
     onsave,
     onsaveas,
@@ -90,6 +95,7 @@
     ontogglewarnunsaved,
     ontogglepromptcleanup,
     onopencleanup,
+    ontogglecablemode,
     onhelp,
   }: Props = $props();
 
@@ -219,6 +225,11 @@
     onhelp?.();
   }
 
+  function handleToggleCableMode() {
+    analytics.trackToolbarClick("cable-mode");
+    ontogglecablemode?.();
+  }
+
   function startEditingName() {
     editNameValue = layoutStore.layout.name;
     isEditingName = true;
@@ -284,7 +295,15 @@
           data-testid="layout-name-display"
         >
           <span class="toolbar-name-text">{layoutStore.layout.name}</span>
-          <svg class="toolbar-name-pencil" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg
+            class="toolbar-name-pencil"
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
           </svg>
         </button>
@@ -356,6 +375,24 @@
           data-testid="btn-fit-all"
         >
           <IconFitAllBold size={ICON_SIZE.md} />
+        </button>
+      </Tooltip>
+
+      <Tooltip
+        text={cableModeActive ? "Exit cable mode" : "Cable mode"}
+        shortcut="C"
+        position="bottom"
+      >
+        <button
+          class="toolbar-icon-btn"
+          class:active={cableModeActive}
+          aria-label="Toggle cable mode"
+          aria-pressed={cableModeActive}
+          disabled={!hasRacks}
+          onclick={handleToggleCableMode}
+          data-testid="btn-cable-mode"
+        >
+          <IconCable size={ICON_SIZE.md} />
         </button>
       </Tooltip>
 
@@ -643,6 +680,12 @@
   }
 
   :global(.toolbar-icon-btn[data-state="open"]) {
+    color: var(--dracula-cyan);
+    box-shadow: inset 0 -2px 0 currentColor;
+  }
+
+  .toolbar-icon-btn.active,
+  :global(.toolbar-icon-btn.active) {
     color: var(--dracula-cyan);
     box-shadow: inset 0 -2px 0 currentColor;
   }
